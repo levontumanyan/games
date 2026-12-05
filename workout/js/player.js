@@ -63,6 +63,7 @@ let clipLoadedAt = 0;
 let accumulatedVideoTime = 0;
 let videoSafetyFallbackTimeout = null;
 let cuedVideoAsset = null;
+let breakPreviewVid = null;
 
 // HUD idle timer
 let hudIdleTimer = null;
@@ -590,6 +591,13 @@ function onYTStateChange(event) {
 		// Verify this is a legitimate ENDED event and not a spurious transition event
 		if (!isPlaying || isPaused || !currentRoutine) return;
 		const currentStep = currentRoutine.steps[currentStepIndex];
+		if (currentStep && isBreakStep(currentStep) && breakPreviewVid && ytPlayer) {
+			try {
+				ytPlayer.seekTo(breakPreviewVid.startSeconds || 0, true);
+				ytPlayer.playVideo();
+			} catch {}
+			return;
+		}
 		const cls = currentStep ? classifyStep(currentStep) : null;
 		if (!currentStep || !cls || !cls.video) return;
 
@@ -1002,6 +1010,8 @@ function executeVideoStep(step, targetDuration, videoAsset) {
 	// Show the video with the timer ring overlaid so the countdown stays visible.
 	dom.videoWrapper?.classList.remove('hidden');
 	dom.timerOverlay?.classList.remove('hidden');
+	breakPreviewVid = null;
+	dom.timerOverlay?.classList.remove('is-break-preview');
 	dom.timerOverlay?.classList.add('is-video-mode');
 	dom.timerOverlay?.classList.remove('is-break');
 	dom.timerOverlay?.classList.remove('is-reps-stage');
@@ -1423,9 +1433,11 @@ function executeTimerStep(step) {
 	if (ytReady && ytPlayer) {
 		try { ytPlayer.pauseVideo(); } catch {}
 	}
+	breakPreviewVid = null;
 	dom.videoWrapper?.classList.add('hidden');
 	dom.timerOverlay?.classList.remove('hidden');
 	dom.timerOverlay?.classList.remove('is-video-mode');
+	dom.timerOverlay?.classList.remove('is-break-preview');
 
 	const isBreak = isBreakStep(step);
 	const stepHasSubSteps = hasSubSteps(step);
@@ -1679,8 +1691,55 @@ function executeTimerStep(step) {
 			const nextIsClip = Boolean(nextCls.video);
 			const nextVid = nextCls.video;
 
-			if (nextIsClip && nextVid) {
-				preCueVideo(nextVid, nextCls.targetDuration);
+			let hasBreakVideoPreview = false;
+			if (nextIsClip && nextVid && nextVid.videoId) {
+				if (ytReady && ytPlayer && !isPreviewMode) {
+					try {
+						const startSec = typeof nextVid.startSeconds === 'number' ? nextVid.startSeconds : 0;
+						const endSec = typeof nextVid.endSeconds === 'number' ? nextVid.endSeconds : undefined;
+						breakPreviewVid = { videoId: nextVid.videoId, startSeconds: startSec, endSeconds: endSec };
+						cuedVideoAsset = breakPreviewVid;
+						ytPlayer.mute();
+						ytPlayer.loadVideoById({ videoId: nextVid.videoId, startSeconds: startSec, endSeconds: endSec });
+						dom.videoWrapper?.classList.remove('hidden');
+						dom.timerOverlay?.classList.add('is-break-preview');
+						hasBreakVideoPreview = true;
+					} catch {
+						preCueVideo(nextVid, nextCls.targetDuration);
+					}
+				} else {
+					preCueVideo(nextVid, nextCls.targetDuration);
+				}
+			}
+
+			if (dom.upNextCue) {
+				const nextCue = (next.cue || '').trim();
+				if (nextCue) {
+					dom.upNextCue.textContent = nextCue;
+					dom.upNextCue.classList.remove('hidden');
+				} else {
+					dom.upNextCue.textContent = '';
+					dom.upNextCue.classList.add('hidden');
+				}
+			}
+
+			if (dom.upNextSequence) {
+				let parts = [];
+				if (Array.isArray(next.exercises) && next.exercises.length >= 2) {
+					parts = next.exercises.map(ex => (ex?.name || '').trim()).filter(Boolean);
+				} else if (next.combo_id || /[→+]/.test(nextName)) {
+					const split = nextName.split(/\s*(?:→|\+)\s*/).map(p => p.trim()).filter(Boolean);
+					if (split.length >= 2) parts = split;
+				}
+				if (parts.length >= 2) {
+					dom.upNextSequence.innerHTML = parts
+						.map((part, idx) => `<span class="up-next-seq-pill"><span class="up-next-seq-num">${idx + 1}</span>${escapeHtml(part)}</span>`)
+						.join('<span class="up-next-seq-arrow" aria-hidden="true">→</span>');
+					dom.upNextSequence.classList.remove('hidden');
+				} else {
+					dom.upNextSequence.innerHTML = '';
+					dom.upNextSequence.classList.add('hidden');
+				}
 			}
 
 			if (dom.upNextMeta) {
@@ -1700,20 +1759,26 @@ function executeTimerStep(step) {
 				}
 			}
 			if (dom.upNextMediaThumb) {
-				const nextMedia = resolveStepVisual(next);
-				if (nextVid && nextVid.videoId && (nextIsClip || !nextMedia)) {
-					dom.upNextMediaThumb.innerHTML = `
-						<img src="https://img.youtube.com/vi/${nextVid.videoId}/hqdefault.jpg" onerror="this.src='https://img.youtube.com/vi/${nextVid.videoId}/mqdefault.jpg'" alt="${escapeHtml(nextName)}">
-						<div class="thumbnail-play-overlay">▶</div>
-					`;
-				} else if (nextMedia) {
-					dom.upNextMediaThumb.innerHTML = `<img src="${nextMedia}" alt="${escapeHtml(nextName)}" class="up-next-gif-thumb">`;
-				} else if (nextIsBreak) {
-					dom.upNextMediaThumb.innerHTML = getBreakIcon(24);
-				} else if (nextIsReps) {
-					dom.upNextMediaThumb.innerHTML = `<div class="timer-visual-box timer-visual-reps"><span class="timer-icon">${getRepsIcon(20)}</span><span class="timer-badge-sec">${next.targetReps || 20}r</span></div>`;
+				if (hasBreakVideoPreview) {
+					dom.upNextMediaThumb.classList.add('hidden');
+					dom.upNextMediaThumb.innerHTML = '';
 				} else {
-					dom.upNextMediaThumb.innerHTML = `<div class="timer-visual-box"><span class="timer-icon">${getTimerIcon(22)}</span></div>`;
+					dom.upNextMediaThumb.classList.remove('hidden');
+					const nextMedia = resolveStepVisual(next);
+					if (nextVid && nextVid.videoId && (nextIsClip || !nextMedia)) {
+						dom.upNextMediaThumb.innerHTML = `
+							<img src="https://img.youtube.com/vi/${nextVid.videoId}/hqdefault.jpg" onerror="this.src='https://img.youtube.com/vi/${nextVid.videoId}/mqdefault.jpg'" alt="${escapeHtml(nextName)}">
+							<div class="thumbnail-play-overlay">▶</div>
+						`;
+					} else if (nextMedia) {
+						dom.upNextMediaThumb.innerHTML = `<img src="${nextMedia}" alt="${escapeHtml(nextName)}" class="up-next-gif-thumb">`;
+					} else if (nextIsBreak) {
+						dom.upNextMediaThumb.innerHTML = getBreakIcon(24);
+					} else if (nextIsReps) {
+						dom.upNextMediaThumb.innerHTML = `<div class="timer-visual-box timer-visual-reps"><span class="timer-icon">${getRepsIcon(20)}</span><span class="timer-badge-sec">${next.targetReps || 20}r</span></div>`;
+					} else {
+						dom.upNextMediaThumb.innerHTML = `<div class="timer-visual-box"><span class="timer-icon">${getTimerIcon(22)}</span></div>`;
+					}
 				}
 			}
 		} else {

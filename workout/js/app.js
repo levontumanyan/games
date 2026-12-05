@@ -170,6 +170,8 @@ async function init() {
 			upNextCard: dom.upNextCard,
 			upNextLabel: dom.upNextLabel,
 			upNextMeta: dom.upNextMeta,
+			upNextCue: dom.upNextCue,
+			upNextSequence: dom.upNextSequence,
 			upNextMediaThumb: dom.upNextMediaThumb,
 			breakNotes: dom.breakNotes,
 			breakNotesTrigger: dom.breakNotesTrigger,
@@ -321,6 +323,8 @@ function cacheDom() {
 	dom.upNextCard = document.getElementById('up-next-card');
 	dom.upNextLabel = document.getElementById('up-next-label');
 	dom.upNextMeta = document.getElementById('up-next-meta');
+	dom.upNextCue = document.getElementById('up-next-cue');
+	dom.upNextSequence = document.getElementById('up-next-sequence');
 	dom.upNextMediaThumb = document.getElementById('up-next-media-thumb');
 	dom.breakNotes = document.getElementById('break-notes');
 	dom.breakNotesTrigger = document.getElementById('break-notes-trigger');
