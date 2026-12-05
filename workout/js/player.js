@@ -1725,11 +1725,12 @@ function executeTimerStep(step) {
 
 			if (dom.upNextSequence) {
 				let parts = [];
-				if (Array.isArray(next.exercises) && next.exercises.length >= 2) {
-					parts = next.exercises.map(ex => (ex?.name || '').trim()).filter(Boolean);
-				} else if (next.combo_id || /[→+]/.test(nextName)) {
+				if (next.combo_id || /[→+]/.test(nextName)) {
 					const split = nextName.split(/\s*(?:→|\+)\s*/).map(p => p.trim()).filter(Boolean);
 					if (split.length >= 2) parts = split;
+				}
+				if (parts.length < 2 && Array.isArray(next.exercises) && next.exercises.length >= 2) {
+					parts = next.exercises.map(ex => (ex?.name || '').trim()).filter(Boolean);
 				}
 				if (parts.length >= 2) {
 					dom.upNextSequence.innerHTML = parts
